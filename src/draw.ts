@@ -1,5 +1,5 @@
 // How everything looks: parts and toys, elves, machines. All drawn with canvas paths, no pictures.
-import { BUILDINGS, hasElf, type ItemId, type Kind } from './sim';
+import { BUILDINGS, type ItemId, type Kind } from './sim';
 
 type Ctx = CanvasRenderingContext2D;
 const TAU = Math.PI * 2;
@@ -272,9 +272,15 @@ export interface MachineLook {
   recipe: number;
   working: boolean;
   prog: number;
-  blocked: boolean;
   time: number;
+  /** A lamp in the corner: 1 busy, 2 waiting for a part, 3 resting because its output has nowhere to go. */
+  lamp?: 0 | 1 | 2 | 3;
+  /** Warehouse: how full, 0..1, and what is next out. */
+  fill?: number;
+  item?: ItemId;
 }
+
+const LAMPS = ['', '#4ed06f', '#ffb629', '#8fa3b8'];
 
 function arrow(c: Ctx, dir: number, color: string): void {
   c.save();
@@ -367,18 +373,43 @@ export function drawMachine(c: Ctx, m: MachineLook, x: number, y: number, tile: 
     c.globalAlpha = 1;
   }
 
+  if (m.kind === 'warehouse') {
+    for (const d of [m.dir + 1, m.dir + 3]) arrow(c, d, '#fff3c4');
+    // A crate with a plate showing what is next out, and a gauge of how full it is.
+    box(c, 0.36, 0.18, 0.5, 0.5, 0.06, '#c9975a', INK);
+    c.strokeStyle = '#8f5f2e';
+    c.beginPath();
+    c.moveTo(0.36, 0.35);
+    c.lineTo(0.86, 0.35);
+    c.moveTo(0.36, 0.52);
+    c.lineTo(0.86, 0.52);
+    c.stroke();
+    if (m.item !== undefined) {
+      circle(c, 0.61, 0.43, 0.2, '#fffaf0', INK);
+      drawItem(c, m.item, 0.61, 0.43, 0.27);
+    }
+    const fill = Math.min(1, Math.max(0, m.fill ?? 0));
+    box(c, 0.36, 0.74, 0.5, 0.11, 0.05, '#16332c', INK);
+    if (fill > 0) box(c, 0.38, 0.76, 0.46 * fill, 0.07, 0.03, fill > 0.95 ? '#f4d35e' : '#4ed06f');
+    drawElf(c, 0.22, 0.7, 0.56, 0, false);
+    c.restore();
+    return;
+  }
+
   // What it makes, on a plate in the middle, with the work so far around it.
   const out = b.recipes[m.recipe]?.out;
-  circle(c, 0.58, 0.44, 0.27, m.blocked ? '#ffd9d0' : '#fffaf0', INK);
+  circle(c, 0.58, 0.44, 0.27, '#fffaf0', INK);
   if (m.working) {
     c.strokeStyle = '#2f9e4f';
     c.lineWidth = 0.06;
     c.beginPath();
     c.arc(0.58, 0.44, 0.27, -Math.PI / 2, -Math.PI / 2 + TAU * m.prog);
     c.stroke();
+    c.lineWidth = 0.035;
   }
   if (out !== undefined) drawItem(c, out, 0.58, 0.44, 0.34);
-  if (hasElf(m.kind)) drawElf(c, 0.22, 0.7, 0.56, m.working ? Math.abs(Math.sin(m.time * 9)) : 0, !m.working);
+  drawElf(c, 0.22, 0.7, 0.56, m.working ? Math.abs(Math.sin(m.time * 9)) : 0, !m.working);
+  if (m.lamp) circle(c, 0.86, 0.14, 0.075, LAMPS[m.lamp]!, INK);
   c.restore();
 }
 
@@ -410,7 +441,7 @@ export function drawKindIcon(c: Ctx, kind: Kind, size: number, recipe = 0): void
   const pad = size * (kind === 'sleigh' ? 0.2 : kind === 'splitter' ? 0.04 : 0.16);
   drawMachine(
     c,
-    { kind, dir: 0, recipe, working: true, prog: kind === 'sleigh' ? 1 : 0, blocked: false, time: 0.1 },
+    { kind, dir: 0, recipe, working: true, prog: kind === 'sleigh' ? 1 : 0, time: 0.1, fill: 0.6, item: 'plank' },
     pad * (kind === 'sleigh' ? 0.6 : 1),
     pad,
     size - pad * 2,

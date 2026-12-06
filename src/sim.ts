@@ -40,6 +40,7 @@ const DELIVERABLE = new Set<ItemId>([...TOYS, ...GIFTS]);
 export interface Recipe {
   in: ItemId[];
   out: ItemId;
+  n: number; // how many come out of one go
   time: number; // seconds of elf work
 }
 
@@ -59,6 +60,7 @@ export const KINDS = [
   'assembler',
   'wrapper',
   'sleigh',
+  'warehouse', // new kinds go at the end: saved factories store a kind as its place in this list
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -69,7 +71,8 @@ export interface Building {
   recipes: Recipe[];
 }
 
-const r = (out: ItemId, time: number, ...ins: ItemId[]): Recipe => ({ in: ins, out, time });
+const r = (out: ItemId, time: number, ...ins: ItemId[]): Recipe => ({ in: ins, out, n: 1, time });
+const batch = (n: number, out: ItemId, time: number, ...ins: ItemId[]): Recipe => ({ in: ins, out, n, time });
 
 export const BUILDINGS: Record<Kind, Building> = {
   belt: { name: 'Conveyor belt', desc: 'Carries things one way. Drag to lay a line.', color: '#3b4452', recipes: [] },
@@ -86,25 +89,35 @@ export const BUILDINGS: Record<Kind, Building> = {
     color: '#8a6a4a',
     recipes: [r('log', 1.2), r('ore', 1.2), r('wool', 1.2), r('berries', 1.2)],
   },
-  sawmill: { name: 'Sawmill', desc: 'Saws logs into planks.', color: '#b9824a', recipes: [r('plank', 1.4, 'log')] },
+  sawmill: {
+    name: 'Sawmill',
+    desc: 'Saws each log into two planks.',
+    color: '#b9824a',
+    recipes: [batch(2, 'plank', 1.2, 'log')],
+  },
   smelter: {
     name: 'Tin smelter',
-    desc: 'Melts tin ore into ingots.',
+    desc: 'Melts each lump of tin ore into two ingots.',
     color: '#c2552d',
-    recipes: [r('ingot', 1.6, 'ore')],
+    recipes: [batch(2, 'ingot', 1.2, 'ore')],
   },
-  loom: { name: 'Loom', desc: 'Weaves wool into cloth.', color: '#7d6bb5', recipes: [r('cloth', 1.4, 'wool')] },
+  loom: {
+    name: 'Loom',
+    desc: 'Weaves each bale of wool into two cloths.',
+    color: '#7d6bb5',
+    recipes: [batch(2, 'cloth', 1.2, 'wool')],
+  },
   mixer: {
     name: 'Paint kettle',
-    desc: 'Boils holly berries into red paint.',
+    desc: 'Boils holly berries into red paint, four pots at a time.',
     color: '#b83250',
-    recipes: [r('paint', 1.4, 'berries')],
+    recipes: [batch(4, 'paint', 1.4, 'berries')],
   },
   lathe: {
     name: 'Lathe',
     desc: 'Turns planks into wooden parts.',
     color: '#d19a3f',
-    recipes: [r('dollBody', 2, 'plank'), r('wheels', 1.8, 'plank'), r('rifle', 1.6, 'plank')],
+    recipes: [r('dollBody', 2, 'plank'), r('wheels', 2, 'plank'), r('rifle', 2, 'plank')],
   },
   press: {
     name: 'Tin press',
@@ -114,18 +127,18 @@ export const BUILDINGS: Record<Kind, Building> = {
   },
   sewing: {
     name: 'Sewing table',
-    desc: 'Cuts and sews cloth.',
+    desc: 'Sews a dress from a cloth, or cuts a cloth into four ribbons.',
     color: '#d06aa3',
-    recipes: [r('dress', 2, 'cloth'), r('ribbon', 1.4, 'cloth')],
+    recipes: [r('dress', 2, 'cloth'), batch(4, 'ribbon', 1.4, 'cloth')],
   },
   painter: {
     name: 'Paint booth',
     desc: 'Paints a bare part red.',
     color: '#3f8fc4',
     recipes: [
-      r('soldierPainted', 2.2, 'soldierBlank', 'paint'),
-      r('dollPainted', 2.2, 'dollBody', 'paint'),
-      r('carPainted', 2.2, 'carBody', 'paint'),
+      r('soldierPainted', 2, 'soldierBlank', 'paint'),
+      r('dollPainted', 2, 'dollBody', 'paint'),
+      r('carPainted', 2, 'carBody', 'paint'),
     ],
   },
   assembler: {
@@ -133,9 +146,9 @@ export const BUILDINGS: Record<Kind, Building> = {
     desc: 'Puts two parts together into a finished toy.',
     color: '#2f9e6b',
     recipes: [
-      r('soldier', 2.6, 'soldierPainted', 'rifle'),
-      r('doll', 2.6, 'dollPainted', 'dress'),
-      r('car', 2.6, 'carPainted', 'wheels'),
+      r('soldier', 2, 'soldierPainted', 'rifle'),
+      r('doll', 2, 'dollPainted', 'dress'),
+      r('car', 2, 'carPainted', 'wheels'),
     ],
   },
   wrapper: {
@@ -154,9 +167,17 @@ export const BUILDINGS: Record<Kind, Building> = {
     color: '#c22f2f',
     recipes: [],
   },
+  warehouse: {
+    name: 'Warehouse',
+    desc: 'Keeps up to 48 things in stock and deals them out to the front and both sides, so nothing downstream runs dry.',
+    color: '#2f8c8c',
+    recipes: [],
+  },
 };
 
-export const hasElf = (k: Kind): boolean => BUILDINGS[k].recipes.length > 0;
+export const WAREHOUSE_SIZE = 48;
+
+export const hasElf = (k: Kind): boolean => BUILDINGS[k].recipes.length > 0 || k === 'warehouse';
 
 export interface Item {
   t: ItemId;
@@ -179,11 +200,17 @@ export interface Ent {
   slot: Slot | null; // belt, splitter
   cross: [Slot | null, Slot | null]; // bridge: east-west, north-south
   inbuf: Partial<Record<ItemId, Item[]>>;
-  out: Item | null;
+  outq: Item[]; // finished, waiting to leave
+  store: Item[]; // warehouse: what is in stock, oldest first
   made: Item | null; // what is being worked on
   prog: number;
-  rr: number; // splitter: which way goes next
+  rr: number; // splitter, warehouse: which way goes next
   blocked: number; // seconds the output has been stuck
+  // How the last quarter of a minute or so was spent, each 0..1, for the foreman's board.
+  busy: number; // working
+  waiting: number; // idle for lack of a part
+  resting: number; // idle because there is nowhere to put more
+  lack: ItemId | null; // the part last found missing
 }
 
 export type EntDef = [kind: number, x: number, y: number, dir: number, recipe: number];
@@ -242,11 +269,16 @@ export class World {
       slot: null,
       cross: [null, null],
       inbuf: {},
-      out: null,
+      outq: [],
+      store: [],
       made: null,
       prog: 0,
       rr: 0,
       blocked: 0,
+      busy: 0,
+      waiting: 0,
+      resting: 0,
+      lack: null,
     };
     this.grid[y * this.w + x] = e;
     this.ents.push(e);
@@ -272,7 +304,7 @@ export class World {
     if (e.recipe === recipe) return;
     e.recipe = recipe;
     e.inbuf = {};
-    e.out = null;
+    e.outq = [];
     e.made = null;
     e.prog = 0;
     this.version++;
@@ -338,6 +370,10 @@ export class World {
         if (!DELIVERABLE.has(it.t)) return false;
         this.deliver(it);
         return true;
+      case 'warehouse':
+        if (target.store.length >= WAREHOUSE_SIZE) return false;
+        target.store.push(it);
+        return true;
       default: {
         const rec = this.recipeOf(target);
         if (rec === null || !rec.in.includes(it.t)) return false;
@@ -371,7 +407,11 @@ export class World {
       if (seen.has(e)) return;
       seen.add(e);
       const dirs: number[] =
-        e.kind === 'bridge' ? [0, 1, 2, 3] : e.kind === 'splitter' ? [e.dir, e.dir + 1, e.dir + 3] : [e.dir];
+        e.kind === 'bridge'
+          ? [0, 1, 2, 3]
+          : e.kind === 'splitter' || e.kind === 'warehouse'
+            ? [e.dir, e.dir + 1, e.dir + 3]
+            : [e.dir];
       for (const d of dirs) {
         const n = this.at(e.x + DX[d % 4]!, e.y + DY[d % 4]!);
         if (n !== null) visit(n);
@@ -435,36 +475,52 @@ export class World {
         }
         case 'sleigh':
           break;
+        case 'warehouse': {
+          // One thing a tick to each way out that will take it, starting with a different way each time.
+          const ways = [e.dir, e.dir + 1, e.dir + 3];
+          for (let i = 0; i < 3 && e.store.length > 0; i++) {
+            const it = e.store[0]!;
+            if (this.push(e, it, (ways[(e.rr + i) % 3]! % 4) as Dir)) e.store.shift();
+          }
+          e.rr = (e.rr + 1) % 3;
+          break;
+        }
         default: {
           const rec = this.recipeOf(e);
           if (rec === null) break;
-          if (e.made === null && e.out === null) {
-            if (rec.in.every((t) => (e.inbuf[t]?.length ?? 0) > 0)) {
-              let d = 0;
-              let elves = 1;
-              for (const t of rec.in) {
-                const used = e.inbuf[t]!.shift()!;
-                d += used.d;
-                elves += used.e;
-              }
-              e.made = { t: rec.out, d, e: elves };
-              e.prog = 0;
+          // Room for one finished batch besides the one being made, so work and loading the belt overlap.
+          const room = e.outq.length <= rec.n;
+          if (e.made === null && room && rec.in.every((t) => (e.inbuf[t]?.length ?? 0) > 0)) {
+            let d = 0;
+            let elves = 1;
+            for (const t of rec.in) {
+              const used = e.inbuf[t]!.shift()!;
+              d += used.d;
+              elves += used.e;
             }
+            e.made = { t: rec.out, d, e: elves };
+            e.prog = 0;
           }
+          const state = e.made !== null ? 0 : room ? 1 : 2;
+          if (state === 1) e.lack = rec.in.find((t) => (e.inbuf[t]?.length ?? 0) === 0) ?? e.lack;
           if (e.made !== null) {
             e.prog += dt / rec.time;
             if (e.prog >= 1) {
-              e.out = e.made;
+              for (let i = 0; i < rec.n; i++) e.outq.push({ ...e.made });
               e.made = null;
               e.prog = 0;
             }
           }
-          if (e.out !== null) {
-            if (this.push(e, e.out, e.dir)) {
-              e.out = null;
+          if (e.outq.length > 0) {
+            if (this.push(e, e.outq[0]!, e.dir)) {
+              e.outq.shift();
               e.blocked = 0;
             } else e.blocked += dt;
           }
+          const k = Math.min(1, dt / 15);
+          e.busy += ((state === 0 ? 1 : 0) - e.busy) * k;
+          e.waiting += ((state === 1 ? 1 : 0) - e.waiting) * k;
+          e.resting += ((state === 2 ? 1 : 0) - e.resting) * k;
         }
       }
     }
@@ -486,10 +542,23 @@ const N = 3;
 
 class Plan {
   private cells = new Map<string, EntDef>();
+  /** Where x = 0 is, and whether x runs backwards from there (east and west swapped), to mirror a block. */
+  ox = 0;
+  mirror = false;
+
+  private gx(x: number): number {
+    return this.mirror ? this.ox - x : this.ox + x;
+  }
+
+  private gd(dir: number): number {
+    return this.mirror && dir % 2 === 0 ? 2 - dir : dir;
+  }
 
   put(kind: Kind, x: number, y: number, dir: number, out?: ItemId): void {
     const recipe = out === undefined ? 0 : BUILDINGS[kind].recipes.findIndex((rc) => rc.out === out);
-    this.cells.set(`${x},${y}`, [KINDS.indexOf(kind), x, y, dir, Math.max(recipe, 0)]);
+    const X = this.gx(x);
+    if (this.cells.has(`${X},${y}`) && kind !== 'bridge') throw new Error(`Preset: tile ${X},${y} is taken`);
+    this.cells.set(`${X},${y}`, [KINDS.indexOf(kind), X, y, this.gd(dir), Math.max(recipe, 0)]);
   }
 
   /** Lay belts from a start tile: "E5 S3" is five tiles east, then three south. A belt crossing another becomes a bridge. */
@@ -498,10 +567,10 @@ class Plan {
       const dir = 'ESWN'.indexOf(leg[0]!);
       const n = Number(leg.slice(1));
       for (let i = 0; i < n; i++) {
-        const old = this.cells.get(`${x},${y}`);
+        const old = this.cells.get(`${this.gx(x)},${y}`);
         if (old !== undefined && KINDS[old[0]] === 'belt' && old[3] % 2 !== dir % 2) this.put('bridge', x, y, 0);
         else if (old === undefined) this.put('belt', x, y, dir);
-        else throw new Error(`Preset: tile ${x},${y} is taken`);
+        else throw new Error(`Preset: tile ${this.gx(x)},${y} is taken`);
         x += DX[dir]!;
         y += DY[dir]!;
       }
@@ -516,7 +585,7 @@ class Plan {
 /** One straight line per toy, each with a paint line below and a second part from above. */
 export function simplePreset(): EntDef[] {
   const p = new Plan();
-  const ox = 13;
+  const ox = 38;
   const line = (
     y: number,
     raw: ItemId,
@@ -547,100 +616,124 @@ export function simplePreset(): EntDef[] {
     p.put('mixer', ox + 9, y + 2, N, 'paint');
     p.run(ox + 9, y + 1, 'N1');
   };
-  line(8, 'ore', ['smelter', 'ingot'], ['press', 'soldierBlank'], 'soldierPainted', 'soldier', 'log', ['sawmill', 'plank'], ['lathe', 'rifle']);
-  line(14, 'log', ['sawmill', 'plank'], ['lathe', 'dollBody'], 'dollPainted', 'doll', 'wool', ['loom', 'cloth'], ['sewing', 'dress']);
-  line(20, 'ore', ['smelter', 'ingot'], ['press', 'carBody'], 'carPainted', 'car', 'log', ['sawmill', 'plank'], ['lathe', 'wheels']);
-  p.run(ox + 13, 8, 'E2 S6');
-  p.run(ox + 13, 20, 'E2 N6');
-  p.run(ox + 13, 14, 'E4');
-  p.put('sleigh', ox + 17, 14, E);
+  line(18, 'ore', ['smelter', 'ingot'], ['press', 'soldierBlank'], 'soldierPainted', 'soldier', 'log', ['sawmill', 'plank'], ['lathe', 'rifle']);
+  line(24, 'log', ['sawmill', 'plank'], ['lathe', 'dollBody'], 'dollPainted', 'doll', 'wool', ['loom', 'cloth'], ['sewing', 'dress']);
+  line(30, 'ore', ['smelter', 'ingot'], ['press', 'carBody'], 'carPainted', 'car', 'log', ['sawmill', 'plank'], ['lathe', 'wheels']);
+  p.run(ox + 13, 18, 'E2 S6');
+  p.run(ox + 13, 30, 'E2 N6');
+  p.run(ox + 13, 24, 'E4');
+  p.put('sleigh', ox + 17, 24, E);
   return p.defs();
 }
 
-/** One sled of each raw material, shared by everything through splitters and bridges, and every toy wrapped. */
-export function goldbergPreset(): EntDef[] {
-  const p = new Plan();
+interface ToyPlan {
+  raw: ItemId; // what the main part starts as
+  stock: [Kind, ItemId]; // what it is turned into before it is stored
+  part: [Kind, ItemId];
+  painted: ItemId;
+  raw2: ItemId;
+  stock2: [Kind, ItemId];
+  part2: [Kind, ItemId];
+  toy: ItemId;
+  gift: ItemId;
+}
 
-  // Tin: one smelter for the soldier press (north) and the car press (south).
-  p.put('supply', 1, 8, E, 'ore');
-  p.run(2, 8, 'E2');
-  p.put('smelter', 4, 8, E, 'ingot');
-  p.run(5, 8, 'E1');
-  p.put('splitter', 6, 8, E);
-  p.run(6, 7, 'N1 E6');
-  p.run(6, 9, 'S13 E6');
-  p.put('press', 12, 6, E, 'soldierBlank');
-  p.put('press', 12, 22, E, 'carBody');
+/**
+ * Everything one kind of toy needs, around the row `c`: three lines side by side (part, paint booth, assembly
+ * bench, wrapping station), and five warehouses. Four keep stock of what the lines use (the main material, the
+ * second material, paint and ribbon) and deal it out to the three lines; the fifth collects the presents.
+ * Each store is filled a little faster than three lines can empty it, so no bench ever waits.
+ */
+function toyBlock(p: Plan, c: number, t: ToyPlan, lastLeg: string): void {
+  const rows = [c - 4, c, c + 4];
 
-  // Wood: one sawmill for rifles, doll bodies and wheels.
-  p.put('supply', 1, 16, E, 'log');
-  p.run(2, 16, 'E2');
-  p.put('sawmill', 4, 16, E, 'plank');
-  p.run(5, 16, 'E3');
-  p.put('splitter', 8, 16, E);
-  p.run(8, 15, 'N12 E4');
-  p.run(9, 16, 'E1 N2 E2');
-  p.run(8, 17, 'S2 E4');
-  p.put('lathe', 12, 3, E, 'rifle');
-  p.put('lathe', 12, 14, E, 'dollBody');
-  p.put('lathe', 12, 19, E, 'wheels');
+  // Main material: sled, first machine, warehouse, and from there one belt to each line.
+  p.put('supply', 0, c, E, t.raw);
+  p.run(1, c, 'E1');
+  p.put(t.stock[0], 2, c, E, t.stock[1]);
+  p.run(3, c, 'E1');
+  p.put('warehouse', 4, c, E);
+  p.run(5, c, 'E3');
+  p.run(4, c - 1, 'N3 E4');
+  p.run(4, c + 1, 'S3 E4');
 
-  // Wool: one loom for dresses, and for ribbon that goes all the way round the top.
-  p.put('supply', 1, 11, E, 'wool');
-  p.run(2, 11, 'E2');
-  p.put('loom', 4, 11, E, 'cloth');
-  p.run(5, 11, 'E4');
-  p.put('splitter', 9, 11, E);
-  p.run(10, 11, 'E2');
-  p.put('sewing', 12, 11, E, 'dress');
-  p.run(9, 10, 'N9 E17');
-  p.put('sewing', 26, 1, E, 'ribbon');
-
-  // Each toy's own row: part, paint booth, assembly bench, wrapping station.
-  const rows: [number, ItemId, ItemId, ItemId][] = [
-    [6, 'soldierPainted', 'soldier', 'giftSoldier'],
-    [14, 'dollPainted', 'doll', 'giftDoll'],
-    [22, 'carPainted', 'car', 'giftCar'],
-  ];
-  for (const [y, painted, toy, gift] of rows) {
-    p.run(13, y, 'E5');
-    p.put('painter', 18, y, E, painted);
-    p.run(19, y, 'E5');
-    p.put('assembler', 24, y, E, toy);
-    p.run(25, y, 'E5');
-    p.put('wrapper', 30, y, E, gift);
+  for (const y of rows) {
+    p.put(t.part[0], 8, y, E, t.part[1]);
+    p.run(9, y, 'E5');
+    p.put('painter', 14, y, E, t.painted);
+    p.run(15, y, 'E5');
+    p.put('assembler', 20, y, E, t.toy);
+    p.run(21, y, 'E5');
+    p.put('wrapper', 26, y, E, t.gift);
   }
 
-  // The second part of each toy comes along the row above and drops in from the north.
-  p.run(13, 3, 'E11 S3');
-  p.run(13, 11, 'E11 S3');
-  p.run(13, 19, 'E11 S3');
+  // Paint and ribbon come up from the south, each into a warehouse between the lines.
+  const fromSouth = (x: number): void => {
+    p.run(x, c + 8, 'N6');
+    p.put('warehouse', x, c + 2, N);
+    p.run(x, c + 1, 'N4 E2 N1');
+    p.run(x + 1, c + 2, 'E1 N2');
+    p.run(x - 1, c + 2, 'W1 S4 E4 N2');
+  };
+  p.put('supply', 10, c + 9, E, 'berries');
+  p.run(11, c + 9, 'E1');
+  p.put('mixer', 12, c + 9, N, 'paint');
+  fromSouth(12);
+  p.put('supply', 20, c + 9, E, 'wool');
+  p.run(21, c + 9, 'E1');
+  p.put('loom', 22, c + 9, E, 'cloth');
+  p.run(23, c + 9, 'E1');
+  p.put('sewing', 24, c + 9, N, 'ribbon');
+  fromSouth(24);
 
-  // Paint: one kettle at the bottom, a trunk going north past all three booths.
-  p.put('supply', 14, 27, E, 'berries');
-  p.run(15, 27, 'E1');
-  p.put('mixer', 16, 27, N, 'paint');
-  p.run(16, 26, 'N2');
-  p.put('splitter', 16, 24, N);
-  p.run(17, 24, 'E1 N2');
-  p.run(16, 23, 'N7');
-  p.put('splitter', 16, 16, N);
-  p.run(17, 16, 'E1 N2');
-  p.run(16, 15, 'N7 E2 N2');
+  // The second part: material from the north into a warehouse, then one maker per line, dropping in from above.
+  p.put('supply', 9, c - 7, E, t.raw2);
+  p.run(10, c - 7, 'E1');
+  p.put(t.stock2[0], 11, c - 7, E, t.stock2[1]);
+  p.run(12, c - 7, 'E3 S5 E1');
+  p.put('warehouse', 16, c - 2, E);
+  p.run(17, c - 2, 'E1');
+  p.run(16, c - 3, 'N3 E2');
+  p.run(16, c - 1, 'S3 E2');
+  for (const y of rows) {
+    p.put(t.part2[0], 18, y - 2, E, t.part2[1]);
+    p.run(19, y - 2, 'E1 S2');
+  }
 
-  // Ribbon: a trunk going south past all three wrapping stations.
-  p.run(27, 1, 'E1 S3');
-  p.put('splitter', 28, 4, S);
-  p.run(29, 4, 'E1 S2');
-  p.run(28, 5, 'S7');
-  p.put('splitter', 28, 12, S);
-  p.run(29, 12, 'E1 S2');
-  p.run(28, 13, 'S7 E2 S2');
+  // Presents from all three lines into the dispatch warehouse, then round a spiral and off to the sleigh.
+  p.run(27, c - 4, 'E3 S4');
+  p.run(27, c, 'E3');
+  p.run(27, c + 4, 'E3 N4');
+  p.put('warehouse', 30, c, E);
+  p.run(31, c, `E2 N4 E9 S8 W8 N6 E6 S4 W4 N2 E8 ${lastLeg}`.trim());
+}
 
-  // The scenic routes to the sleigh.
-  p.run(31, 6, 'E6 N4 E3 S12 E2');
-  p.run(31, 14, 'E2 S3 E2 N6 E2 S3 E3');
-  p.run(31, 22, 'E4 N3 E4 S5 E3 N10');
-  p.put('sleigh', 42, 14, E);
+/**
+ * Goldberg's answer to "it is a bit slow": three production lines for every toy, each toy with its own sleds,
+ * five warehouses and a spiral, and all of it pointed at one sleigh in the middle.
+ */
+export function goldbergPreset(): EntDef[] {
+  const p = new Plan();
+  const soldier: ToyPlan = {
+    raw: 'ore', stock: ['smelter', 'ingot'], part: ['press', 'soldierBlank'], painted: 'soldierPainted',
+    raw2: 'log', stock2: ['sawmill', 'plank'], part2: ['lathe', 'rifle'], toy: 'soldier', gift: 'giftSoldier',
+  };
+  const doll: ToyPlan = {
+    raw: 'log', stock: ['sawmill', 'plank'], part: ['lathe', 'dollBody'], painted: 'dollPainted',
+    raw2: 'wool', stock2: ['loom', 'cloth'], part2: ['sewing', 'dress'], toy: 'doll', gift: 'giftDoll',
+  };
+  const car: ToyPlan = {
+    raw: 'ore', stock: ['smelter', 'ingot'], part: ['press', 'carBody'], painted: 'carPainted',
+    raw2: 'log', stock2: ['sawmill', 'plank'], part2: ['lathe', 'wheels'], toy: 'car', gift: 'giftCar',
+  };
+  p.ox = 2;
+  toyBlock(p, 11, soldier, 'S10');
+  toyBlock(p, 31, doll, 'N10');
+  p.ox = 91;
+  p.mirror = true;
+  toyBlock(p, 21, car, 'E1');
+  p.mirror = false;
+  p.ox = 0;
+  p.put('sleigh', 46, 21, E);
   return p.defs();
 }

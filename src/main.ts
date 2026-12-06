@@ -10,6 +10,7 @@ import {
   ITEM_NAMES,
   KINDS,
   TOYS,
+  WAREHOUSE_SIZE,
   World,
   goldbergPreset,
   hasElf,
@@ -26,8 +27,8 @@ import {
 const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
 
-const GRID_W = 46;
-const GRID_H = 30;
+const GRID_W = 96;
+const GRID_H = 48;
 const STORE = 'goldberg-toy-factory-v1';
 const ELVES = [
   'Pip', 'Nutmeg', 'Twinkle', 'Bramble', 'Figgy', 'Jingle', 'Clove', 'Sprocket', 'Tinsel', 'Mittens', 'Cobble',
@@ -47,7 +48,7 @@ app.innerHTML = `
   <div class="group" id="presets">
     <button data-preset="empty" title="Clear the floor and build your own">Empty lot</button>
     <button data-preset="simple" title="Three short lines, one per toy">Simple workshop</button>
-    <button data-preset="goldberg" title="Everything shared, split, bridged and wrapped">Goldberg’s masterpiece</button>
+    <button data-preset="goldberg" title="Three lines for every toy, fifteen warehouses, three spirals, one sleigh">Goldberg’s masterpiece</button>
   </div>
   <div class="group" id="speed">
     <button data-speed="0" title="Pause (space)">❚❚</button>
@@ -58,11 +59,13 @@ app.innerHTML = `
   <div class="group">
     <button id="fit" title="Show the whole factory (F)">Fit</button>
     <button id="bookBtn" title="How every toy is made">Recipes</button>
+    <button id="boardBtn" title="Who is busy, who is waiting, what is in stock">Foreman</button>
   </div>
 </header>
 <aside class="panel stats" id="stats"></aside>
 <aside class="panel inspector" id="inspector" hidden></aside>
 <aside class="panel book" id="book" hidden></aside>
+<aside class="panel book" id="board" hidden></aside>
 <footer class="build">
   <div class="recipes" id="recipes"></div>
   <div class="palette" id="palette"></div>
@@ -81,6 +84,7 @@ const ctx = canvas.getContext('2d')!;
 const statsEl = $('#stats');
 const inspectorEl = $('#inspector');
 const bookEl = $('#book');
+const boardEl = $('#board');
 const paletteEl = $('#palette');
 const recipesEl = $('#recipes');
 const hintEl = $('#hint');
@@ -133,6 +137,7 @@ function recipeRow(kind: Kind, index: number): HTMLElement {
     row.append(itemIcon(t));
   });
   if (rec.in.length > 0) row.append(el('span', 'op', '→'));
+  if (rec.n > 1) row.append(el('span', 'op', `${rec.n}×`));
   row.append(itemIcon(rec.out), el('span', 'name', ITEM_NAMES[rec.out]));
   return row;
 }
@@ -165,7 +170,7 @@ function restore(): boolean {
 function loadPreset(name: string): void {
   if (edited && world.ents.length > 0 && !confirm('Replace the factory you built with this one?')) return;
   world.load(name === 'simple' ? simplePreset() : name === 'goldberg' ? goldbergPreset() : []);
-  if (name !== 'empty') world.warmUp(name === 'goldberg' ? 150 : 40);
+  if (name !== 'empty') world.warmUp(name === 'goldberg' ? 200 : 40);
   edited = false;
   select(null);
   setTool(name === 'empty' ? 'supply' : 'select');
@@ -201,10 +206,10 @@ function fit(): void {
     y1 += 2;
   } else {
     // An empty lot: start close enough to build comfortably.
-    x0 = 12;
-    x1 = 34;
-    y0 = 8;
-    y1 = 22;
+    x0 = 37;
+    x1 = 59;
+    y0 = 17;
+    y1 = 31;
   }
   // Keep clear of the panels, wherever they ended up at this window size.
   const wide = window.innerWidth > 900;
@@ -213,13 +218,13 @@ function fit(): void {
   const side = wide ? 230 : 8;
   const w = Math.max(200, window.innerWidth - side - 16);
   const h = Math.max(160, low - top);
-  cam.s = Math.min(64, Math.max(10, Math.min(w / (x1 - x0), h / (y1 - y0))));
+  cam.s = Math.min(64, Math.max(5, Math.min(w / (x1 - x0), h / (y1 - y0))));
   cam.ox = side + (w - (x1 - x0) * cam.s) / 2 - x0 * cam.s;
   cam.oy = top + (h - (y1 - y0) * cam.s) / 2 - y0 * cam.s;
 }
 
 function zoomAt(px: number, py: number, factor: number): void {
-  const s = Math.min(90, Math.max(8, cam.s * factor));
+  const s = Math.min(90, Math.max(5, cam.s * factor));
   const k = s / cam.s;
   cam.ox = px - (px - cam.ox) * k;
   cam.oy = py - (py - cam.oy) * k;
@@ -274,9 +279,11 @@ function buildPalette(): void {
   add('select', 'Look', el('span', 'glyph', '✥'), 'Look around and inspect (Esc)');
   add('erase', 'Remove', el('span', 'glyph', '✕'), 'Remove things (X)');
   paletteEl.append(el('span', 'sep'));
+  const logistics: Kind[] = ['belt', 'bridge', 'splitter', 'warehouse'];
+  for (const kind of logistics) add(kind, BUILDINGS[kind].name, kindIcon(kind, 34), BUILDINGS[kind].desc);
+  paletteEl.append(el('span', 'sep'));
   for (const kind of KINDS) {
-    if (kind === 'supply') paletteEl.append(el('span', 'sep'));
-    add(kind, BUILDINGS[kind].name, kindIcon(kind, 34), BUILDINGS[kind].desc);
+    if (!logistics.includes(kind)) add(kind, BUILDINGS[kind].name, kindIcon(kind, 34), BUILDINGS[kind].desc);
   }
 }
 
@@ -291,7 +298,7 @@ function buildBook(): void {
     el(
       'p',
       'note',
-      'Every toy needs two parts: one painted, one not. Start with supply sleds, end at the sleigh. Wrapping is optional, and Goldberg insists on it.',
+      'Every toy needs two parts: one painted, one not. Start with supply sleds, end at the sleigh. Wrapping is optional, and Goldberg insists on it. A warehouse between two steps keeps stock, so a slow moment upstream does not stop the bench after it.',
     ),
   );
   for (const kind of KINDS) {
@@ -348,10 +355,16 @@ function select(e: Ent | null): void {
 }
 
 function statusOf(e: Ent): string {
+  if (e.kind === 'warehouse') {
+    const next = e.store[0];
+    return next === undefined
+      ? 'has empty shelves'
+      : `has ${e.store.length} of ${WAREHOUSE_SIZE} shelves full; next out is a ${ITEM_NAMES[next.t].toLowerCase()}`;
+  }
   const rec = world.recipeOf(e);
   if (rec === null) return '';
-  if (e.out !== null && e.blocked > 1) return `has a finished ${ITEM_NAMES[e.out.t].toLowerCase()} and nowhere to put it`;
-  if (e.made !== null) return `is making a ${ITEM_NAMES[rec.out].toLowerCase()}`;
+  if (e.made !== null) return `is making ${rec.n > 1 ? `${rec.n} × ` : ITEM_NAMES[rec.out].endsWith('s') ? '' : 'a '}${ITEM_NAMES[rec.out].toLowerCase()}`;
+  if (e.outq.length > rec.n) return `is resting: there is nowhere to put more ${ITEM_NAMES[rec.out].toLowerCase()}`;
   const missing = world.missing(e);
   if (missing.length > 0) return `is waiting for ${missing.map((t) => ITEM_NAMES[t].toLowerCase()).join(' and ')}`;
   return 'is busy';
@@ -548,9 +561,9 @@ function showTip(px: number, py: number): void {
     tipEl.hidden = true;
     return;
   }
-  const rec = world.recipeOf(e);
-  tipEl.textContent =
-    rec === null ? BUILDINGS[e.kind].name : `${BUILDINGS[e.kind].name}: ${elfName(e)} ${statusOf(e)}`;
+  tipEl.textContent = hasElf(e.kind)
+    ? `${BUILDINGS[e.kind].name}: ${elfName(e)} ${statusOf(e)}`
+    : BUILDINGS[e.kind].name;
   tipEl.hidden = false;
   tipEl.style.left = `${Math.min(px + 14, window.innerWidth - 260)}px`;
   tipEl.style.top = `${py + 16}px`;
@@ -610,7 +623,7 @@ function computeFeeds(): void {
       const feedsUs =
         n.kind === 'bridge'
           ? d === e.dir
-          : n.kind === 'splitter'
+          : n.kind === 'splitter' || n.kind === 'warehouse'
             ? d !== opp(n.dir)
             : n.kind === 'sleigh'
               ? false
@@ -761,8 +774,10 @@ function draw(): void {
         recipe: e.recipe,
         working: e.made !== null,
         prog: e.kind === 'sleigh' ? (world.last === null ? 9 : world.time - world.last.at) : e.prog,
-        blocked: e.blocked > 2,
         time: world.time + e.x * 0.37 + e.y * 0.61,
+        lamp: e.made !== null ? 1 : e.busy > 0.5 ? 1 : e.waiting >= e.resting ? 2 : 3,
+        fill: e.store.length / WAREHOUSE_SIZE,
+        item: e.store[0]?.t,
       },
       e.x,
       e.y,
@@ -806,7 +821,7 @@ function draw(): void {
       } else {
         drawMachine(
           ctx,
-          { kind: tool, dir, recipe: recipeFor[tool] ?? 0, working: false, prog: 9, blocked: false, time: 0 },
+          { kind: tool, dir, recipe: recipeFor[tool] ?? 0, working: false, prog: 9, time: 0 },
           hover.x,
           hover.y,
           1,
@@ -824,7 +839,8 @@ function verdict(avg: number): string {
   if (avg < 25) return 'Suspiciously sensible';
   if (avg < 60) return 'Mildly fussy';
   if (avg < 120) return 'Properly convoluted';
-  return 'Goldberg-certified';
+  if (avg < 300) return 'Goldberg-certified';
+  return 'Goldberg wept with pride';
 }
 
 let statRows: { count: HTMLElement; wrapped: HTMLElement }[] = [];
@@ -873,13 +889,128 @@ function updateStats(): void {
     row.wrapped.style.visibility = gift > 0 ? 'visible' : 'hidden';
   });
   const avg = world.total === 0 ? 0 : world.sumD / world.total;
-  statBits.fill!.style.width = `${Math.min(100, (avg / 150) * 100)}%`;
+  statBits.fill!.style.width = `${Math.min(100, (avg / 400) * 100)}%`;
   statBits.verdict!.textContent = verdict(avg);
   statBits.rate!.textContent = String(world.perMinute());
   statBits.belt!.textContent = world.total === 0 ? '–' : `${avg.toFixed(0)} tiles`;
   statBits.hands!.textContent = world.total === 0 ? '–' : (world.sumE / world.total).toFixed(1);
   statBits.staff!.textContent = String(world.ents.filter((e) => hasElf(e.kind)).length);
   statBits.belts!.textContent = `${world.ents.filter((e) => e.kind === 'belt' || e.kind === 'bridge').length} tiles`;
+}
+
+// ---- The foreman's board ---------------------------------------------------------------------------------------
+
+const iconCache = new Map<ItemId, string>();
+function itemImg(id: ItemId): HTMLImageElement {
+  let url = iconCache.get(id);
+  if (url === undefined) {
+    url = itemIcon(id, 20).toDataURL();
+    iconCache.set(id, url);
+  }
+  const img = el('img');
+  img.src = url;
+  img.width = img.height = 20;
+  img.alt = '';
+  return img;
+}
+
+function bar(parts: [number, string][]): HTMLElement {
+  const wrap = el('div', 'bar');
+  for (const [share, cls] of parts) {
+    const seg = el('i', cls);
+    seg.style.width = `${Math.max(0, Math.min(1, share)) * 100}%`;
+    wrap.append(seg);
+  }
+  return wrap;
+}
+
+/** Every kind of work in the factory: how many elves do it and how their time goes. And every stock. */
+function updateBoard(): void {
+  if (boardEl.hidden) return;
+  interface Group {
+    kind: Kind;
+    out: ItemId;
+    count: number;
+    busy: number;
+    waiting: number;
+    resting: number;
+    lack: Map<ItemId, number>;
+  }
+  const groups = new Map<string, Group>();
+  const stock = new Map<ItemId | 'empty', { count: number; held: number }>();
+  for (const e of world.ents) {
+    if (e.kind === 'warehouse') {
+      const key = e.store[0]?.t ?? 'empty';
+      const s = stock.get(key) ?? { count: 0, held: 0 };
+      s.count++;
+      s.held += e.store.length;
+      stock.set(key, s);
+      continue;
+    }
+    const rec = world.recipeOf(e);
+    if (rec === null) continue;
+    const key = `${e.kind}:${e.recipe}`;
+    let g = groups.get(key);
+    if (g === undefined) {
+      g = { kind: e.kind, out: rec.out, count: 0, busy: 0, waiting: 0, resting: 0, lack: new Map() };
+      groups.set(key, g);
+    }
+    g.count++;
+    g.busy += e.busy;
+    g.waiting += e.waiting;
+    g.resting += e.resting;
+    if (e.waiting > 0.15 && e.lack !== null) g.lack.set(e.lack, (g.lack.get(e.lack) ?? 0) + 1);
+  }
+  const list = [...groups.values()].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+  const short = list.filter((g) => g.waiting / g.count > 0.15 && g.kind !== 'supply');
+
+  const head = el('div', 'head');
+  const close = el('button', 'x', '✕');
+  close.addEventListener('click', () => (boardEl.hidden = true));
+  head.append(el('h2', '', 'Foreman’s board'), close);
+  const verdictEl = el('p', short.length === 0 ? 'verdict' : 'verdict bad');
+  if (list.length === 0) verdictEl.textContent = 'Nobody works here yet.';
+  else if (short.length === 0) verdictEl.textContent = 'No bottleneck: nobody is kept waiting.';
+  else {
+    const worst = short.sort((a, b) => b.waiting / b.count - a.waiting / a.count)[0]!;
+    const what = [...worst.lack.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    verdictEl.textContent = `Bottleneck: ${BUILDINGS[worst.kind].name.toLowerCase()}s making ${ITEM_NAMES[worst.out].toLowerCase()} wait ${Math.round((worst.waiting / worst.count) * 100)}% of the time${what === undefined ? '' : ` for ${ITEM_NAMES[what].toLowerCase()}`}.`;
+  }
+  const legend = el('p', 'legend');
+  legend.append(el('i', 'busy'), 'working ', el('i', 'waiting'), 'waiting for parts ', el('i', 'resting'), 'resting, stock is full');
+  const kids: Node[] = [head, verdictEl, legend];
+
+  if (stock.size > 0) {
+    kids.push(el('h3', '', 'In stock'));
+    for (const [key, s] of stock) {
+      const row = el('div', 'work');
+      const label = el('span', 'who');
+      if (key !== 'empty') label.append(itemImg(key));
+      label.append(`${key === 'empty' ? 'Empty' : ITEM_NAMES[key]}${s.count > 1 ? ` (${s.count} warehouses)` : ''}`);
+      row.append(label, el('b', '', `${s.held}/${s.count * WAREHOUSE_SIZE}`), bar([[s.held / (s.count * WAREHOUSE_SIZE), 'stock']]));
+      kids.push(row);
+    }
+  }
+  if (list.length > 0) kids.push(el('h3', '', 'At work'));
+  for (const g of list) {
+    const row = el('div', 'work');
+    const label = el('span', 'who');
+    label.append(itemImg(g.out), `${g.count} × ${BUILDINGS[g.kind].name}`, el('small', '', ITEM_NAMES[g.out].toLowerCase()));
+    row.append(
+      label,
+      el('b', '', `${Math.round((g.busy / g.count) * 100)}%`),
+      bar([
+        [g.busy / g.count, 'busy'],
+        [g.waiting / g.count, 'waiting'],
+        [g.resting / g.count, 'resting'],
+      ]),
+    );
+    row.title = `${BUILDINGS[g.kind].name} making ${ITEM_NAMES[g.out].toLowerCase()}`;
+    kids.push(row);
+  }
+  const scroll = boardEl.scrollTop;
+  boardEl.replaceChildren(...kids);
+  boardEl.scrollTop = scroll;
 }
 
 // ---- Start -----------------------------------------------------------------------------------------------------
@@ -896,7 +1027,15 @@ for (const b of app.querySelectorAll<HTMLButtonElement>('#presets button'))
 for (const b of app.querySelectorAll<HTMLButtonElement>('#speed button'))
   b.addEventListener('click', () => setSpeed(Number(b.dataset.speed)));
 $('#fit').addEventListener('click', fit);
-$('#bookBtn').addEventListener('click', () => (bookEl.hidden = !bookEl.hidden));
+$('#bookBtn').addEventListener('click', () => {
+  bookEl.hidden = !bookEl.hidden;
+  boardEl.hidden = true;
+});
+$('#boardBtn').addEventListener('click', () => {
+  boardEl.hidden = !boardEl.hidden;
+  bookEl.hidden = true;
+  updateBoard();
+});
 window.addEventListener('resize', () => {
   resize();
   fit();
@@ -931,6 +1070,7 @@ Object.assign(window, { factory: { world, cam } });
 let lastFrame = performance.now();
 let carry = 0;
 let lastStats = 0;
+let boardTick = 0;
 const STEP = 1 / 60;
 
 function frame(now: number): void {
@@ -946,6 +1086,7 @@ function frame(now: number): void {
     lastStats = now;
     updateStats();
     updateStatus();
+    if (++boardTick % 2 === 0) updateBoard();
     if (world.version !== savedVersion) save();
   }
   requestAnimationFrame(frame);
