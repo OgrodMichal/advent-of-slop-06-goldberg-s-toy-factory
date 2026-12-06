@@ -48,7 +48,7 @@ app.innerHTML = `
   <div class="group" id="presets">
     <button data-preset="empty" title="Clear the floor and build your own">Empty lot</button>
     <button data-preset="simple" title="Three short lines, one per toy">Simple workshop</button>
-    <button data-preset="goldberg" title="Three lines for every toy, fifteen warehouses, three spirals, one sleigh">Goldberg’s masterpiece</button>
+    <button data-preset="goldberg" title="Six blocks of three lines each, thirty warehouses, six spirals, three sleighs">Goldberg’s masterpiece</button>
   </div>
   <div class="group" id="speed">
     <button data-speed="0" title="Pause (space)">❚❚</button>
@@ -200,10 +200,10 @@ function fit(): void {
       x1 = Math.max(x1, e.x + 1);
       y1 = Math.max(y1, e.y + 1);
     }
-    x0 -= 2;
-    y0 -= 2;
-    x1 += 3;
-    y1 += 2;
+    x0 -= 1.5;
+    y0 -= 1.5;
+    x1 += 1.5;
+    y1 += 1.5;
   } else {
     // An empty lot: start close enough to build comfortably.
     x0 = 37;

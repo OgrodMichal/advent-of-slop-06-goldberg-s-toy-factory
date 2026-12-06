@@ -644,7 +644,7 @@ interface ToyPlan {
  * second material, paint and ribbon) and deal it out to the three lines; the fifth collects the presents.
  * Each store is filled a little faster than three lines can empty it, so no bench ever waits.
  */
-function toyBlock(p: Plan, c: number, t: ToyPlan, lastLeg: string): void {
+function toyBlock(p: Plan, c: number, t: ToyPlan): void {
   const rows = [c - 4, c, c + 4];
 
   // Main material: sled, first machine, warehouse, and from there one belt to each line.
@@ -669,28 +669,28 @@ function toyBlock(p: Plan, c: number, t: ToyPlan, lastLeg: string): void {
 
   // Paint and ribbon come up from the south, each into a warehouse between the lines.
   const fromSouth = (x: number): void => {
-    p.run(x, c + 8, 'N6');
+    p.run(x, c + 6, 'N4');
     p.put('warehouse', x, c + 2, N);
     p.run(x, c + 1, 'N4 E2 N1');
     p.run(x + 1, c + 2, 'E1 N2');
     p.run(x - 1, c + 2, 'W1 S4 E4 N2');
   };
-  p.put('supply', 10, c + 9, E, 'berries');
-  p.run(11, c + 9, 'E1');
-  p.put('mixer', 12, c + 9, N, 'paint');
+  p.put('supply', 10, c + 7, E, 'berries');
+  p.run(11, c + 7, 'E1');
+  p.put('mixer', 12, c + 7, N, 'paint');
   fromSouth(12);
-  p.put('supply', 20, c + 9, E, 'wool');
-  p.run(21, c + 9, 'E1');
-  p.put('loom', 22, c + 9, E, 'cloth');
-  p.run(23, c + 9, 'E1');
-  p.put('sewing', 24, c + 9, N, 'ribbon');
+  p.put('supply', 20, c + 7, E, 'wool');
+  p.run(21, c + 7, 'E1');
+  p.put('loom', 22, c + 7, E, 'cloth');
+  p.run(23, c + 7, 'E1');
+  p.put('sewing', 24, c + 7, N, 'ribbon');
   fromSouth(24);
 
   // The second part: material from the north into a warehouse, then one maker per line, dropping in from above.
-  p.put('supply', 9, c - 7, E, t.raw2);
-  p.run(10, c - 7, 'E1');
-  p.put(t.stock2[0], 11, c - 7, E, t.stock2[1]);
-  p.run(12, c - 7, 'E3 S5 E1');
+  p.put('supply', 9, c - 6, E, t.raw2);
+  p.run(10, c - 6, 'E1');
+  p.put(t.stock2[0], 11, c - 6, E, t.stock2[1]);
+  p.run(12, c - 6, 'E3 S4 E1');
   p.put('warehouse', 16, c - 2, E);
   p.run(17, c - 2, 'E1');
   p.run(16, c - 3, 'N3 E2');
@@ -705,12 +705,12 @@ function toyBlock(p: Plan, c: number, t: ToyPlan, lastLeg: string): void {
   p.run(27, c, 'E3');
   p.run(27, c + 4, 'E3 N4');
   p.put('warehouse', 30, c, E);
-  p.run(31, c, `E2 N4 E9 S8 W8 N6 E6 S4 W4 N2 E8 ${lastLeg}`.trim());
+  p.run(31, c, 'N6 E13 S12 W12 N10 E10 S8 W8 N6 E6 S4 W4 N2 E10');
 }
 
 /**
  * Goldberg's answer to "it is a bit slow": three production lines for every toy, each toy with its own sleds,
- * five warehouses and a spiral, and all of it pointed at one sleigh in the middle.
+ * five warehouses and a spiral. Then he built all of it twice, facing each other, with a sleigh per toy between.
  */
 export function goldbergPreset(): EntDef[] {
   const p = new Plan();
@@ -726,14 +726,15 @@ export function goldbergPreset(): EntDef[] {
     raw: 'ore', stock: ['smelter', 'ingot'], part: ['press', 'carBody'], painted: 'carPainted',
     raw2: 'log', stock2: ['sawmill', 'plank'], part2: ['lathe', 'wheels'], toy: 'car', gift: 'giftCar',
   };
-  p.ox = 2;
-  toyBlock(p, 11, soldier, 'S10');
-  toyBlock(p, 31, doll, 'N10');
-  p.ox = 91;
-  p.mirror = true;
-  toyBlock(p, 21, car, 'E1');
-  p.mirror = false;
-  p.ox = 0;
-  p.put('sleigh', 46, 21, E);
+  [soldier, doll, car].forEach((toy, i) => {
+    const c = 8 + i * 15;
+    p.mirror = false;
+    p.ox = 1;
+    toyBlock(p, c, toy);
+    p.put('sleigh', 46, c, E);
+    p.mirror = true;
+    p.ox = 93;
+    toyBlock(p, c, toy);
+  });
   return p.defs();
 }

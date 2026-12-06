@@ -10,9 +10,9 @@ sleigh takes the finished toy soldiers, dolls and toy cars.
 - **Build from scratch** on an empty lot: supply sleds, sawmills, smelters, looms, paint kettles, lathes, presses,
   sewing tables, paint booths, assembly benches and wrapping stations, joined by belts, splitters, belt bridges and
   warehouses.
-- **Two ready factories**: a simple workshop with one short line per toy, and Goldberg's masterpiece, with three
-  production lines side by side for every toy, fifteen warehouses keeping stock between the steps, and a spiral for
-  every present on its way to the sleigh in the middle.
+- **Two ready factories**: a simple workshop with one short line per toy, and Goldberg's masterpiece: six blocks of
+  three production lines each (two blocks per toy, facing each other), thirty warehouses keeping stock between the
+  steps, a spiral for every block's presents, and a sleigh per toy in the middle.
 - **Warehouses** keep up to 48 things in stock and deal them out three ways, so a line never waits for a part.
 - **The foreman's board** shows what is in stock and how every group of elves spends its time (working, waiting
   for parts, resting because stock is full), and names the bottleneck if there is one. Each machine has a lamp in
