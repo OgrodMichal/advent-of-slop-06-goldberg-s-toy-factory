@@ -1,32 +1,40 @@
-# My Advent of AI Slop entry
+# Goldberg’s Toy Factory
 
-A template for [Advent of AI Slop](https://advent-of-slop.quesma.com): one small web page a day, 1 to 24 December
-2026, built with any AI tool and published on your own GitHub Pages. One copy of this template per day.
+My entry for day 6 of [Advent of AI Slop](https://advent-of-slop.quesma.com/day/6/), "Goldberg’s toy factory".
 
-1. **Use this template** (the green button above) to make your own copy. Owner: you. Visibility: public. Name: the
-   one shown behind the day's door, such as `advent-of-slop-01-living-fishtank`.
-2. Switch on publishing, as below.
-3. Tell your coding agent what you want to build, and give it the instructions shown next to the day's idea.
+**Play it: https://ogrodmichal.github.io/advent-of-slop-06-goldberg-s-toy-factory/**
 
-## Publishing
+A small factory-building game. Elves in green hats run the machines, conveyor belts carry the parts, and Santa's
+sleigh takes the finished toy soldiers, dolls and toy cars.
 
-Every push to `main` publishes the page at `https://<you>.github.io/<repository>/`. GitHub needs it switched on
-once per repository:
+- **Build from scratch** on an empty lot: supply sleds, sawmills, smelters, looms, paint kettles, lathes, presses,
+  sewing tables, paint booths, assembly benches and wrapping stations, joined by belts, splitters and belt bridges.
+- **Two ready factories**: a simple workshop with one short line per toy, and Goldberg's masterpiece, where one sled
+  of each raw material feeds everything through splitters and bridges and every toy is wrapped on the way out.
+- **The Goldberg meter** counts how much belt each toy rode and how many elves handled it.
 
-- **Settings > Pages > Source: GitHub Actions**
-- or, with the GitHub CLI: `gh api -X POST "repos/{owner}/{repo}/pages" -f build_type=workflow`
+Drag to lay belts, `R` turns a machine, right-click removes, `Q` copies what is under the pointer, scroll zooms.
+"Recipes" in the page lists every step. The factory is kept in the browser between visits; add `?preset=goldberg`,
+`?preset=simple` or `?preset=empty` to the address to open one of the ready ones.
 
-If a "Publish" run failed before that, open it in the **Actions** tab and press **Re-run all jobs**.
+## Sources
 
-## More
+None from outside. Every picture is drawn in code on a canvas (`src/draw.ts`); there are no images, fonts, sounds
+or data files, and no libraries beyond Vite and TypeScript. The factory genre (belts, splitters, machines with
+recipes) is borrowed from factory-building games such as Satisfactory; nothing of theirs is used.
 
-Step by step, from no GitHub account at all: [how to start](https://advent-of-slop.quesma.com/start/).
+## How it was made
 
-It is Vite and TypeScript with pnpm, and a workflow that publishes every push to `main`. What you build is yours
-to choose. Details for you and your agent: [AGENTS.md](AGENTS.md).
+- Model: Claude Fable 5.2.
+- Agent: Claude Code, in one session: the day's setup, then the game from one prompt.
+- Tokens: not recorded.
+
+## Commands
 
 ```sh
 pnpm install
 pnpm dev      # http://localhost:5173/
-pnpm build
+pnpm build    # typecheck and build to dist/
 ```
+
+Details for agents: [AGENTS.md](AGENTS.md).
